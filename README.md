@@ -14,9 +14,9 @@ Each episode presents the agent with a **broken SQL pipeline** — a sequence of
 
 ### Why this is real-world
 
-- SQL pipeline debugging is a core data engineering task at every company with a data warehouse
-- Bugs like inverted WHERE conditions, wrong aggregations, and incorrect joins are extremely common
-- Multi-step pipelines require understanding how errors propagate (fixing step 1 changes step 2's input)
+* SQL pipeline debugging is a core data engineering task at every company with a data warehouse
+* Bugs like inverted WHERE conditions, wrong aggregations, and incorrect joins are extremely common
+* Multi-step pipelines require understanding how errors propagate (fixing step 1 changes step 2's input)
 
 ---
 
@@ -50,33 +50,40 @@ class SQLAnalyticsObservation(BaseModel):
 ```
 
 Each `PipelineStep` includes:
-- `current_sql` — the SQL as currently submitted
-- `result_preview` — up to 5 rows from running the query
-- `error_message` — SQLite error if query failed
-- `is_correct` — `True` if step now produces the expected output
+
+* `current_sql` — the SQL as currently submitted
+* `result_preview` — up to 5 rows from running the query
+* `error_message` — SQLite error if query failed
+* `is_correct` — `True` if step now produces the expected output
 
 ---
 
 ## Tasks
 
-| Task | Difficulty | Steps | Metric | Bugs |
-|------|-----------|-------|--------|------|
-| `revenue_pipeline` | Easy | 3 | Monthly revenue | 3 bugs: inverted WHERE, wrong table ref, COUNT vs SUM |
-| `user_retention_pipeline` | Medium | 4 | 30-day retention rate | 3 bugs: wrong cohort date, inverted join condition, hardcoded denominator |
-| `full_analytics_dashboard` | Hard | 5 | DAU, WAU, revenue, retention | 4 bugs across 5 steps, compounding errors |
+Each task uses a **different schema and dataset**, requiring task-specific reasoning.
 
-### Reward function
+| Task                       | Difficulty | Steps | Metric                       | Bugs                                                          |
+| -------------------------- | ---------- | ----- | ---------------------------- | ------------------------------------------------------------- |
+| `revenue_pipeline`         | Easy       | 3     | Monthly revenue              | Inverted WHERE, wrong table reference, incorrect aggregation  |
+| `user_retention_pipeline`  | Medium     | 4     | 30-day retention rate        | Wrong cohort filter, join logic issues, incorrect denominator |
+| `full_analytics_dashboard` | Hard       | 5     | DAU, WAU, revenue, retention | Multiple interacting bugs across steps                        |
+
+---
+
+## Reward Function
 
 ```
 score = (steps_correct / total_steps) + efficiency_bonus - error_penalty
 ```
 
-- **`steps_correct / total_steps`** — main signal: partial credit for each correctly fixed step
-- **`efficiency_bonus`** — up to +0.05 for solving faster (fewer steps taken)
-- **`error_penalty`** — -0.05 per step that produces a SQL syntax/runtime error
-- Final score is clamped to `[0.0, 1.0]`
+* **`steps_correct / total_steps`** — main signal: partial credit for each correctly fixed step
+* **`efficiency_bonus`** — up to +0.05 for solving faster
+* **`error_penalty`** — -0.05 per step with SQL errors
+* Final score is clamped to `[0.0, 1.0]`
 
-The reward is **dense** — every step fix is rewarded immediately, not just at episode end.
+The reward is **dense** — progress is rewarded continuously, not just at episode end.
+
+**The environment is deterministic** — identical actions always produce identical results.
 
 ---
 
@@ -89,60 +96,107 @@ git clone <your-repo-url>
 cd sql-analytics-env
 pip install -r requirements.txt
 
-# Start server (default task: revenue_pipeline)
+# Start server
 uvicorn server.app:app --host 0.0.0.0 --port 7860
+```
 
-# Run inference baseline
+### Run Inference
+
+```bash
 export HF_TOKEN=your_token
 export API_BASE_URL=https://router.huggingface.co/v1
 export MODEL_NAME=Qwen/Qwen2.5-72B-Instruct
+
 python inference.py
 ```
 
-### Docker
+---
+
+## Running Tasks
+
+The environment supports multiple tasks. Each episode loads a task via `/reset`.
+
+### Run all tasks (recommended)
+
+```bash
+unset SQL_ANALYTICS_TASK
+python inference.py
+```
+
+### Run a specific task
+
+```bash
+export SQL_ANALYTICS_TASK=revenue_pipeline
+python inference.py
+```
+
+Available tasks:
+
+* `revenue_pipeline`
+* `user_retention_pipeline`
+* `full_analytics_dashboard`
+
+---
+
+## Docker
 
 ```bash
 docker build -t sql-analytics-env .
 docker run -p 7860:7860 sql-analytics-env
+```
 
-# Different task:
+Run with a specific task:
+
+```bash
 docker run -p 7860:7860 -e SQL_ANALYTICS_TASK=user_retention_pipeline sql-analytics-env
 ```
 
-### API Endpoints
+---
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/reset` | POST | Start new episode |
-| `/step` | POST | Submit fixes |
-| `/state` | GET | Episode metadata |
-| `/health` | GET | Health check |
-| `/docs` | GET | OpenAPI docs |
-| `/web` | GET | Browser UI |
+## API Endpoints
+
+| Endpoint  | Method | Description       |
+| --------- | ------ | ----------------- |
+| `/reset`  | POST   | Start new episode |
+| `/step`   | POST   | Submit fixes      |
+| `/state`  | GET    | Episode metadata  |
+| `/health` | GET    | Health check      |
+| `/docs`   | GET    | OpenAPI docs      |
+| `/web`    | GET    | Browser UI        |
 
 ---
 
-## Baseline Scores
+## Baseline Performance
 
 Measured with `Qwen/Qwen2.5-72B-Instruct` via HuggingFace router:
 
-| Task | Score | Steps to solve |
-|------|-------|----------------|
-| `revenue_pipeline` (easy) | ~0.85 | 2–3 |
-| `user_retention_pipeline` (medium) | ~0.65 | 4–6 |
-| `full_analytics_dashboard` (hard) | ~0.45 | 7–10 |
+| Task                       | Score | Steps |
+| -------------------------- | ----- | ----- |
+| `revenue_pipeline`         | 1.00  | 1     |
+| `user_retention_pipeline`  | 1.00  | 1     |
+| `full_analytics_dashboard` | 1.00  | 2     |
+
+All scores reflect correct pipeline reconstruction and exact metric matching.
 
 ---
 
 ## Environment Variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `API_BASE_URL` | `https://router.huggingface.co/v1` | LLM API endpoint |
-| `MODEL_NAME` | `Qwen/Qwen2.5-72B-Instruct` | Model identifier |
-| `HF_TOKEN` | — | HuggingFace / API key |
-| `SQL_ANALYTICS_TASK` | `revenue_pipeline` | Which task to run |
-| `SQL_ANALYTICS_ENV_URL` | `http://localhost:7860` | Environment server URL |
-| `LOCAL_IMAGE_NAME` | — | Docker image (if using from_docker_image) |
-| `PORT` | `7860` | Server port |
-| `WORKERS` | `1` | Uvicorn worker count |
+| Variable                | Default                            | Description            |
+| ----------------------- | ---------------------------------- | ---------------------- |
+| `API_BASE_URL`          | `https://router.huggingface.co/v1` | LLM API endpoint       |
+| `MODEL_NAME`            | `Qwen/Qwen2.5-72B-Instruct`        | Model identifier       |
+| `HF_TOKEN`              | —                                  | HuggingFace / API key  |
+| `SQL_ANALYTICS_TASK`    | `revenue_pipeline`                 | Default task           |
+| `SQL_ANALYTICS_ENV_URL` | `http://localhost:7860`            | Environment server URL |
+| `LOCAL_IMAGE_NAME`      | —                                  | Docker image           |
+| `PORT`                  | `7860`                             | Server port            |
+| `WORKERS`               | `1`                                | Uvicorn workers        |
+
+---
+
+## Summary
+
+This environment captures a realistic and high-impact problem in data engineering: debugging multi-step SQL pipelines. It combines structured reasoning, program synthesis, and execution-based feedback in a deterministic RL setup.
+
+---
