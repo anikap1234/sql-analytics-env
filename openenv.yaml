@@ -1,0 +1,24 @@
+name: sql_analytics_env
+version: "1.0.0"
+description: >
+  SQL Analytics Pipeline Debugging environment. An AI agent is given a broken
+  multi-step SQL analytics pipeline that computes business metrics (revenue,
+  user counts, retention) and must fix the queries so each metric is computed
+  correctly. Real-world task used daily by data engineers and analysts.
+tags:
+  - openenv
+  - sql
+  - analytics
+  - debugging
+  - data-engineering
+tasks:
+  - name: revenue_pipeline
+    description: Fix a 3-step SQL pipeline that computes monthly revenue with broken aggregation logic
+    difficulty: easy
+  - name: user_retention_pipeline
+    description: Fix a 4-step pipeline computing 30-day user retention with a broken cohort join
+    difficulty: medium
+  - name: full_analytics_dashboard
+    description: Fix a 5-step pipeline computing revenue, DAU, WAU, retention and churn with multiple compounding bugs
+    difficulty: hard
+entrypoint: server/app.py
